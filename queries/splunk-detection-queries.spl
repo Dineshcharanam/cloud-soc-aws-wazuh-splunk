@@ -1,0 +1,50 @@
+# ==============================================================================
+# Splunk SPL Detection & Triage Queries — Cloud SOC Monitoring Lab
+# Note: Adjust index= and sourcetype= names to match your Splunk deployment.
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 1. Linux SSH Brute-Force Detection (Ubuntu EC2)
+# Flags source IPs with 5 or more failed SSH login attempts.
+# ------------------------------------------------------------------------------
+index=linux_logs sourcetype=linux_secure ("Failed password" OR "Invalid user")
+| rex field=_raw "from (?<src_ip>\d{1,3}(?:\.\d{1,3}){3})"
+| stats count AS failed_attempts, values(user) AS targeted_users, earliest(_time) AS first_seen, latest(_time) AS last_seen BY src_ip, host
+| where failed_attempts >= 5
+| convert ctime(first_seen) ctime(last_seen)
+| sort - failed_attempts
+
+# ------------------------------------------------------------------------------
+# 2. Failed Logins Followed by Successful Login (Windows Event ID 4625 -> 4624)
+# High-signal correlation query to separate noise from potential compromise.
+# ------------------------------------------------------------------------------
+index=win_logs (EventCode=4625 OR EventCode=4624)
+| eval outcome=if(EventCode=4625, "FAIL", "SUCCESS")
+| stats count(eval(outcome="FAIL")) AS fail_count, count(eval(outcome="SUCCESS")) AS success_count, earliest(_time) AS first_seen, latest(_time) AS last_seen BY TargetUserName, IpAddress, host
+| where fail_count >= 5 AND success_count >= 1
+| convert ctime(first_seen) ctime(last_seen)
+| sort - fail_count
+
+# ------------------------------------------------------------------------------
+# 3. Linux Privilege Escalation Monitoring (sudo / su activity)
+# Review unexpected users invoking sudo or escalating to root.
+# ------------------------------------------------------------------------------
+index=linux_logs sourcetype=linux_secure ("sudo:" OR "session opened for user root")
+| stats count AS exec_count, values(_raw) AS sample_events BY host
+| sort - exec_count
+
+# ------------------------------------------------------------------------------
+# 4. Windows Account Creation / Privileged Group Changes (4720 / 4732 / 4672)
+# Detects persistence and privilege escalation indicators.
+# ------------------------------------------------------------------------------
+index=win_logs (EventCode=4720 OR EventCode=4732 OR EventCode=4672)
+| table _time, host, EventCode, SubjectUserName, TargetUserName, MemberName
+| sort - _time
+
+# ------------------------------------------------------------------------------
+# 5. Wazuh Alert Summary by Severity Level & Rule Description
+# Quick SOC dashboard query to prioritize high-severity incidents first.
+# ------------------------------------------------------------------------------
+index=wazuh_alerts "rule.level">=7
+| stats count BY rule.level, rule.id, rule.description, agent.name
+| sort - rule.level, - count
