@@ -1,0 +1,56 @@
+<!--
+  Reference Custom Wazuh Rules — Cloud SOC Monitoring Lab
+  Place in: /var/ossec/etc/rules/local_rules.xml on the Wazuh Manager
+  Validate syntax with: /var/ossec/bin/wazuh-analysisd -t
+  NOTE: Rule IDs in 100000-120000 are reserved for custom local rules.
+-->
+
+<group name="local,syslog,sshd,windows,cloud_soc_lab,">
+
+  <!-- 1. Linux SSH Multiple Failed Login Attempts (Brute Force) -->
+  <rule id="100101" level="10" frequency="5" timeframe="60">
+    <if_matched_sid>5710</if_matched_sid>
+    <same_source_ip />
+    <description>LAB: Possible SSH brute-force attack — 5+ failed logins from same IP within 60 seconds.</description>
+    <mitre>
+      <id>T1110</id>
+      <id>T1110.001</id>
+    </mitre>
+    <group>authentication_failures,brute_force,pci_dss_11.4,</group>
+  </rule>
+
+  <!-- 2. Windows Multiple Failed Logons (Event ID 4625) -->
+  <rule id="100102" level="10" frequency="5" timeframe="120">
+    <if_matched_sid>60122</if_matched_sid>
+    <same_field>win.eventdata.ipAddress</same_field>
+    <description>LAB: Possible Windows brute-force / password spray — repeated Event ID 4625 failures.</description>
+    <mitre>
+      <id>T1110</id>
+    </mitre>
+    <group>authentication_failures,windows_security,brute_force,</group>
+  </rule>
+
+  <!-- 3. Linux Privilege Escalation via sudo (Root / Privileged Command) -->
+  <rule id="100103" level="8">
+    <if_sid>5402</if_sid>
+    <match>COMMAND=</match>
+    <description>LAB: sudo command executed — verify user authorization for privilege escalation monitoring.</description>
+    <mitre>
+      <id>T1548.003</id>
+    </mitre>
+    <group>privilege_escalation,sudo,</group>
+  </rule>
+
+  <!-- 4. Windows New User Added or Special Privileges Assigned -->
+  <rule id="100104" level="10">
+    <if_sid>60103</if_sid>
+    <field name="win.system.eventID">^4720$|^4732$</field>
+    <description>LAB: Windows account created (4720) or added to local privileged group (4732).</description>
+    <mitre>
+      <id>T1136.001</id>
+      <id>T1098</id>
+    </mitre>
+    <group>account_management,privilege_escalation,</group>
+  </rule>
+
+</group>
